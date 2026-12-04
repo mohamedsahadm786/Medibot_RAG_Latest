@@ -1,33 +1,66 @@
+# MediBot v2 — Docker Compose (local or a single EC2 server)
+#
+# Run from the repo root (deploy/server_deploy.sh does this for you):
+#   docker compose --env-file .env -f docker/docker-compose.yml up -d --build
+#
+# Only port 80 (nginx) is published. Everything else talks on the
+# internal Docker network. Settings and keys come from ../.env.
+
+name: medibot
+
+x-backend: &backend
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile.backend
+  image: medibot-backend:latest
+  env_file:
+    - ../.env
+  environment:
+    DATABASE_URL: postgresql+asyncpg://medibot:${POSTGRES_PASSWORD:-medibot}@postgresql:5432/medibot_v2
+    REDIS_URL: redis://redis:6379/0
+  volumes:
+    # bm25_encoder.json (and the medical PDF) live here
+    - ../data:/app/data
+  depends_on:
+    postgresql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+
 services:
 
   fastapi-backend:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile.backend
+    <<: *backend
     container_name: medibot-backend
-    ports:
-      - "8000:8000"
-    environment:
-      DATABASE_URL: postgresql+asyncpg://medibot:medibot@postgresql:5432/medibot_v2
-      REDIS_URL: redis://redis:6379/0
-    env_file:
-      - ../.env
-    depends_on:
-      postgresql:
-        condition: service_healthy
-      redis:
-        condition: service_started
-    restart: unless-stopped
+    # --proxy-headers: trust nginx's X-Forwarded-For so rate limits are per visitor
+    command: ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000",
+              "--proxy-headers", "--forwarded-allow-ips", "*"]
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/api/health', timeout=5).status == 200 else 1)"]
+      interval: 15s
+      timeout: 10s
+      retries: 8
+      start_period: 40s
+
+  celery-worker:
+    <<: *backend
+    container_name: medibot-celery
+    command: >
+      celery -A backend.celery_app.celery_app worker
+      --loglevel=info
+      --concurrency=2
+      --queues=celery
 
   postgresql:
     image: postgres:16-alpine
     container_name: medibot-postgres
     environment:
       POSTGRES_USER: medibot
-      POSTGRES_PASSWORD: medibot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-medibot}
       POSTGRES_DB: medibot_v2
-    ports:
-      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -40,47 +73,27 @@ services:
   redis:
     image: redis:7-alpine
     container_name: medibot-redis
-    ports:
-      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
     volumes:
       - redis_data:/data
-    restart: unless-stopped
-
-  celery-worker:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile.backend
-    container_name: medibot-celery
-    command: >
-      celery -A backend.celery_app.celery_app worker
-      --loglevel=info
-      --concurrency=2
-      --queues=celery
-    environment:
-      DATABASE_URL: postgresql+asyncpg://medibot:medibot@postgresql:5432/medibot_v2
-      REDIS_URL: redis://redis:6379/0
-    env_file:
-      - ../.env
-    depends_on:
-      postgresql:
-        condition: service_healthy
-      redis:
-        condition: service_started
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     restart: unless-stopped
 
   prometheus:
     image: prom/prometheus:v2.51.0
     container_name: medibot-prometheus
-    ports:
-      - "9090:9090"
     volumes:
       - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
-      - "--web.console.libraries=/usr/share/prometheus/console_libraries"
-      - "--web.console.templates=/usr/share/prometheus/consoles"
+      - "--storage.tsdb.retention.time=15d"
+      - "--storage.tsdb.retention.size=1GB"
     depends_on:
       - fastapi-backend
     restart: unless-stopped
@@ -88,12 +101,15 @@ services:
   grafana:
     image: grafana/grafana:10.4.0
     container_name: medibot-grafana
-    ports:
-      - "3001:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${MONITOR_PASSWORD:-admin}
       GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ROOT_URL: "http://${PUBLIC_HOST:-localhost}/grafana/"
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
     volumes:
       - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
@@ -106,23 +122,28 @@ services:
     build:
       context: ../frontend
       dockerfile: Dockerfile.frontend
+      args:
+        VITE_API_URL: ""
+    image: medibot-frontend:latest
     container_name: medibot-frontend
     expose:
       - "80"
-    depends_on:
-      - fastapi-backend
     restart: unless-stopped
 
   nginx-proxy:
-    image: nginx:1.25-alpine
+    image: nginx:1.27-alpine
     container_name: medibot-nginx
     ports:
       - "80:80"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
-      - fastapi-backend
-      - react-frontend
+      fastapi-backend:
+        condition: service_healthy
+      react-frontend:
+        condition: service_started
+      grafana:
+        condition: service_started
     restart: unless-stopped
 
 volumes:

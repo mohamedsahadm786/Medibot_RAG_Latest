@@ -86,9 +86,10 @@ def _get_aux_llm() -> ChatOpenAI:
     global _aux_llm
     if _aux_llm is None:
         _aux_llm = ChatOpenAI(
-            model=settings.openai_model_aux,
+            model=settings.aux_model,
             temperature=0.3,
             api_key=settings.openai_api_key,
+            base_url=settings.llm_base_url,
         )
     return _aux_llm
 

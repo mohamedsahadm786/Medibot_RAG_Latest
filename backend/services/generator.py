@@ -66,9 +66,10 @@ def _get_llm() -> ChatOpenAI:
     global _llm
     if _llm is None:
         _llm = ChatOpenAI(
-            model=settings.openai_model_primary,
+            model=settings.primary_model,
             temperature=0.1,
             api_key=settings.openai_api_key,
+            base_url=settings.llm_base_url,
         )
     return _llm
 
@@ -137,7 +138,7 @@ async def generate(
 
     logger.info(
         "Calling %s with %d context chunks for query: %s",
-        settings.openai_model_primary,
+        settings.primary_model,
         len(chunks),
         query[:80],
     )

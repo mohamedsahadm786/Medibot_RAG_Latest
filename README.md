@@ -76,5 +76,5 @@ MediBot_latest/
 | 12 | React frontend |
 | 13 | Feedback + rate limiting |
 | 14 | RAGAS regression + CI/CD |
-| 15 | AWS deployment |
+| 15 | AWS deployment — see [DEPLOY.md](DEPLOY.md) |
 | 16 | Polish + documentation |

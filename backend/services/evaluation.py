@@ -84,13 +84,20 @@ def _compute_ragas_scores(
 
         eval_kwargs["llm"] = LangchainLLMWrapper(
             ChatOpenAI(
-                model=settings.openai_model_aux,
+                model=settings.aux_model,
                 api_key=settings.openai_api_key,
+                base_url=settings.llm_base_url,
                 temperature=0.0,
             )
         )
         eval_kwargs["embeddings"] = LangchainEmbeddingsWrapper(
-            OpenAIEmbeddings(api_key=settings.openai_api_key)
+            OpenAIEmbeddings(
+                model=settings.embedding_model,
+                api_key=settings.openai_api_key,
+                base_url=settings.llm_base_url,
+                # Send plain text (not token ids) so OpenRouter can serve it
+                check_embedding_ctx_length=False,
+            )
         )
     except ImportError:
         pass  # RAGAS 0.1.x — relies on OPENAI_API_KEY env var

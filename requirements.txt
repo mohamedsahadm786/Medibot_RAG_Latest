@@ -30,7 +30,7 @@ transformers>=4.40.0
 pinecone>=4.0.0
 pinecone-text>=0.9.0
 langchain-openai>=0.1.0
-langchain-pinecone>=0.1.0
+# langchain-pinecone removed: unused, and it pulls pinecone-client, which clashes with pinecone
 
 # ── PDF processing ─────────────────────────────────────────────────────────────
 pymupdf>=1.24.0

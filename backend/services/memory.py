@@ -55,10 +55,11 @@ def _get_summary_llm() -> ChatOpenAI:
     global _summary_llm
     if _summary_llm is None:
         _summary_llm = ChatOpenAI(
-            model=settings.openai_model_aux,
+            model=settings.aux_model,
             temperature=0.0,
             max_tokens=120,
             api_key=settings.openai_api_key,
+            base_url=settings.llm_base_url,
         )
     return _summary_llm
 

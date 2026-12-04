@@ -41,9 +41,10 @@ def _get_compress_llm() -> ChatOpenAI:
     global _compress_llm
     if _compress_llm is None:
         _compress_llm = ChatOpenAI(
-            model=settings.openai_model_aux,
+            model=settings.aux_model,
             temperature=0.0,
             api_key=settings.openai_api_key,
+            base_url=settings.llm_base_url,
         )
     return _compress_llm
 

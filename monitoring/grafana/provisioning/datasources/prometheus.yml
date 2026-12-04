@@ -2,6 +2,7 @@ apiVersion: 1
 
 datasources:
   - name: Prometheus
+    uid: prometheus   # referenced by dashboards/medibot.json
     type: prometheus
     access: proxy
     url: http://prometheus:9090
