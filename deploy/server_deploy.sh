@@ -63,7 +63,9 @@ source deploy/aws.env
 export AWS_DEFAULT_REGION="$REGION" AWS_REGION="$REGION" AWS_PAGER=""
 docker compose version >/dev/null 2>&1 || die "Docker Compose is not installed. See /var/log/medibot-bootstrap.log"
 
-dc() { docker compose --env-file "$APP_DIR/.env" -f "$APP_DIR/docker/docker-compose.yml" "$@"; }
+# COMPOSE_BAKE=false: the API and the worker share one image; building it twice in
+# parallel with buildx bake fails ("failed to execute bake: read |0: file already closed")
+dc() { COMPOSE_BAKE=false docker compose --env-file "$APP_DIR/.env" -f "$APP_DIR/docker/docker-compose.yml" "$@"; }
 psql_q() { docker exec -i medibot-postgres psql -q -t -A -U medibot -d medibot_v2 "$@"; }
 
 if $UPDATE; then
@@ -249,8 +251,10 @@ chmod -R a+rwX data
 # ---------------------------------------------------------------------
 say "3/6  Building the images and starting the containers"
 echo "    First build takes ~10-15 minutes (PyTorch, PubMedBERT, React). Later builds are quick."
-dc build
-dc up -d --remove-orphans
+# Build the shared backend image once (the Celery worker reuses it), then the React app
+dc build fastapi-backend
+dc build react-frontend
+dc up -d --no-build --remove-orphans
 echo "    waiting for the API to report healthy..."
 healthy=false
 for _ in $(seq 1 60); do
@@ -265,7 +269,7 @@ if ! $healthy; then
   die "The API didn't become healthy. The logs above usually say why."
 fi
 ok "API healthy"
-dc up -d nginx-proxy >/dev/null 2>&1 || true
+dc up -d --no-build nginx-proxy >/dev/null 2>&1 || true
 
 # ---------------------------------------------------------------------
 # 4. Database: tables + book chunks
