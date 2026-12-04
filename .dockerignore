@@ -1,0 +1,25 @@
+# Backend image build context (repo root). Keep it small.
+.git/
+.github/
+.claude/
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets are injected at runtime via env_file
+.env
+.env.*
+*.pem
+
+# Knowledge-base files are mounted at runtime (./data -> /app/data)
+data/
+
+# Built and served separately
+frontend/
+
+docs/
+tests/
+monitoring/
+docker/
