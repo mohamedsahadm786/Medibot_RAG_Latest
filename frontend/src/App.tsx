@@ -24,7 +24,7 @@ export default function App() {
       <div className="flex flex-1 overflow-hidden">
         <ChatSidebar />
 
-        <main className="flex-1 flex overflow-hidden">
+        <main className="flex-1 min-w-0 flex overflow-hidden">
           <ChatInterface sessionId={sessionId} />
         </main>
 

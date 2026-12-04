@@ -2,6 +2,7 @@ import { motion } from "framer-motion";
 import type { Message } from "../store/chatStore";
 import { SourceCitations } from "./SourceCitations";
 import { FeedbackButtons } from "./FeedbackButtons";
+import { MarkdownMessage } from "./MarkdownMessage";
 
 interface MessageBubbleProps {
   message: Message;
@@ -26,7 +27,11 @@ export function MessageBubble({ message }: MessageBubbleProps) {
               : "bg-navy-800 text-primary border border-subtle rounded-tl-sm"
           }`}
         >
-          {message.content}
+          {isUser ? (
+            <span className="whitespace-pre-wrap break-words">{message.content}</span>
+          ) : (
+            <MarkdownMessage content={message.content} />
+          )}
           {/* Streaming cursor */}
           {message.isStreaming && (
             <span className="inline-block w-0.5 h-4 bg-accent ml-0.5 animate-cursor align-middle" />

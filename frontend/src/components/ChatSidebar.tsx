@@ -27,7 +27,7 @@ export function ChatSidebar() {
   };
 
   return (
-    <aside className="w-64 bg-navy-900 border-r border-subtle flex flex-col h-full">
+    <aside className="w-64 shrink-0 bg-navy-900 border-r border-subtle flex flex-col h-full">
       <div className="p-4 border-b border-subtle">
         <button
           onClick={createNewSession}

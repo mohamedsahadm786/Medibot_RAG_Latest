@@ -40,7 +40,7 @@ export function AdminPanel() {
     <motion.div
       initial={{ opacity: 0, x: 20 }}
       animate={{ opacity: 1, x: 0 }}
-      className="w-80 bg-navy-900 border-l border-subtle flex flex-col h-full overflow-y-auto p-4 gap-4"
+      className="w-80 shrink-0 bg-navy-900 border-l border-subtle flex flex-col h-full overflow-y-auto overflow-x-hidden p-4 gap-4"
     >
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold text-primary">Admin Panel</h2>
@@ -61,7 +61,7 @@ export function AdminPanel() {
           {/* Stat cards */}
           <div className="grid grid-cols-2 gap-3">
             <StatCard label="Total queries" value={stats.total_queries.toString()} />
-            <StatCard label="Avg latency" value={`${stats.avg_latency_ms}ms`} />
+            <StatCard label="Avg latency" value={`${(stats.avg_latency_ms / 1000).toFixed(1)} s`} />
             <StatCard label="Cache hit rate" value={`${stats.cache_hit_rate}%`} accent="green" />
             <StatCard
               label="Thumbs up"
@@ -145,9 +145,9 @@ function StatCard({
         : "text-primary";
 
   return (
-    <div className="bg-navy-800 rounded-xl p-3 border border-subtle">
-      <p className="text-xs text-secondary mb-1">{label}</p>
-      <p className={`text-lg font-bold ${valueColor}`}>{value}</p>
+    <div className="bg-navy-800 rounded-xl p-3 border border-subtle min-w-0">
+      <p className="text-xs text-secondary mb-1 truncate">{label}</p>
+      <p className={`text-base font-bold break-words ${valueColor}`}>{value}</p>
     </div>
   );
 }

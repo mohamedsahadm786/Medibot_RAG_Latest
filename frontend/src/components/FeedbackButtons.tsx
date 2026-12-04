@@ -10,15 +10,19 @@ interface FeedbackButtonsProps {
 export function FeedbackButtons({ messageId, currentFeedback }: FeedbackButtonsProps) {
   const { activeSessionId, setMessageFeedback } = useChatStore();
   const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleFeedback = async (type: "up" | "down") => {
     if (pending || currentFeedback === type) return;
     setPending(true);
+    setError(null);
     try {
       await submitFeedback({ message_id: messageId, feedback: type });
       setMessageFeedback(activeSessionId, messageId, type);
     } catch {
-      // Silently fail — feedback is non-critical
+      // Feedback is non-critical, but say so instead of doing nothing
+      setError("Couldn't save feedback, please try again");
+      setTimeout(() => setError(null), 4000);
     } finally {
       setPending(false);
     }
@@ -27,6 +31,7 @@ export function FeedbackButtons({ messageId, currentFeedback }: FeedbackButtonsP
   return (
     <div className="flex items-center gap-2 mt-2">
       <button
+        type="button"
         onClick={() => handleFeedback("up")}
         disabled={pending}
         title="Helpful"
@@ -41,6 +46,7 @@ export function FeedbackButtons({ messageId, currentFeedback }: FeedbackButtonsP
         </svg>
       </button>
       <button
+        type="button"
         onClick={() => handleFeedback("down")}
         disabled={pending}
         title="Not helpful"
@@ -54,6 +60,10 @@ export function FeedbackButtons({ messageId, currentFeedback }: FeedbackButtonsP
           <path strokeLinecap="round" strokeLinejoin="round" d="M10 14H5.236a2 2 0 01-1.789-2.894l3.5-7A2 2 0 018.736 3h4.018a2 2 0 01.485.06l3.76.94m-7 10v5a2 2 0 002 2h.096c.5 0 .905-.405.905-.904 0-.715.211-1.413.608-2.008L17 13V4m-7 10h2m5-10h2a2 2 0 012 2v6a2 2 0 01-2 2h-2.5" />
         </svg>
       </button>
+      {currentFeedback && !error && (
+        <span className="text-xs text-secondary">Thanks for the feedback</span>
+      )}
+      {error && <span className="text-xs text-red-400">{error}</span>}
     </div>
   );
 }

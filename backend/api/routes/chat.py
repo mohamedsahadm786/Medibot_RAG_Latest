@@ -35,6 +35,34 @@ router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
 
 
+async def _save_cached_turn(
+    db: AsyncSession,
+    session_uuid: uuid.UUID,
+    message_id: str,
+    query: str,
+    answer: str,
+) -> None:
+    """
+    Persist a cache-hit exchange like a normal one, so the message_id we return
+    exists in chat_messages (thumbs up/down works), the admin stats count it,
+    and the conversation memory has a summary of it for follow-up questions.
+    """
+    try:
+        db.add(ChatMessage(id=uuid.uuid4(), session_id=session_uuid, role="user", content=query))
+        db.add(ChatMessage(id=uuid.UUID(message_id), session_id=session_uuid, role="assistant", content=answer))
+        await db.commit()
+    except Exception as exc:
+        logger.warning("Failed to save cached turn: %s", exc)
+        await db.rollback()
+        return
+    try:
+        await save_turn_summary(
+            assistant_message_id=uuid.UUID(message_id), query=query, answer=answer, db=db,
+        )
+    except Exception as exc:
+        logger.warning("Failed to save turn summary (cache hit): %s", exc)
+
+
 @router.post("/chat", response_model=ChatResponse)
 @limiter.limit(f"{10}/minute")
 async def chat(
@@ -46,8 +74,9 @@ async def chat(
     Medical Q&A endpoint (non-streaming).
 
     Flow:
-      0. Semantic cache check — return cached answer if similarity ≥ 0.95
-      1. Load last N conversation summaries (sliding-window memory)
+      0. Load last N conversation summaries (sliding-window memory)
+      1. Semantic cache check (first question of a conversation only) —
+         return the cached answer if similarity ≥ 0.95, saved like a normal turn
       2. Save user message to chat_messages
       3. Run LangGraph RAG pipeline with summaries as context
       4. Save assistant message to chat_messages
@@ -55,29 +84,34 @@ async def chat(
       6. Store result in semantic cache
       7. Return answer + source citations
     """
-    # ── 0. Semantic cache check ───────────────────────────────────────────────
-    try:
-        cached = await check_cache(body.query)
-    except Exception as exc:
-        logger.warning("Cache check failed: %s", exc)
-        cached = None
+    message_id = str(uuid.uuid4())
+    session_uuid = _parse_session_id(body.session_id)
+
+    # ── 0. Load conversation memory ───────────────────────────────────────────
+    summaries = await load_summaries(session_uuid, db)
+
+    # ── 1. Semantic cache check ───────────────────────────────────────────────
+    # Only for the first question of a conversation: follow-ups ("how is it
+    # treated?") depend on this conversation's history, so an answer cached
+    # from someone else's conversation could be about a different topic.
+    cached = None
+    if not summaries:
+        try:
+            cached = await check_cache(body.query)
+        except Exception as exc:
+            logger.warning("Cache check failed: %s", exc)
 
     if cached is not None:
         cache_hits_total.inc()
+        await _save_cached_turn(db, session_uuid, message_id, body.query, cached["answer"])
         return ChatResponse(
-            message_id=str(uuid.uuid4()),
+            message_id=message_id,
             session_id=body.session_id,
             answer=cached["answer"],
             sources=[SourceCitation(**s) for s in cached["sources"]],
         )
 
     cache_misses_total.inc()
-
-    # ── 1. Load conversation memory ───────────────────────────────────────────
-    message_id = str(uuid.uuid4())
-    session_uuid = _parse_session_id(body.session_id)
-
-    summaries = await load_summaries(session_uuid, db)
 
     # ── 2. Persist user message ───────────────────────────────────────────────
     user_msg = ChatMessage(
@@ -144,16 +178,20 @@ async def chat(
     except Exception as exc:
         logger.warning("Failed to save turn summary: %s", exc)
 
+    is_medical = final_state.get("intent", "medical") != "conversational"
+
     # ── 6. Store result in semantic cache ─────────────────────────────────────
-    try:
-        await store_cache(body.query, answer, raw_sources)
-    except Exception as exc:
-        logger.warning("Failed to store cache: %s", exc)
+    # Only standalone medical answers: small talk ("what is my name?") and
+    # follow-ups depend on the conversation and must not be served to others.
+    if is_medical and not summaries:
+        try:
+            await store_cache(body.query, answer, raw_sources)
+        except Exception as exc:
+            logger.warning("Failed to store cache: %s", exc)
 
     # ── 7. Queue background evaluation tasks (medical queries only) ───────────
     # Skip RAGAS evaluation for conversational queries — they have no RAG
     # context and would produce meaningless 0% scores that pollute averages.
-    is_medical = final_state.get("intent", "medical") != "conversational"
     if is_medical:
         try:
             contexts = [c.get("content", "") for c in final_state["compressed_contexts"]]
@@ -230,16 +268,21 @@ async def chat_stream(
     async def generate():
         """Yield SSE-formatted strings for the EventSourceResponse."""
 
-        # ── 0. Semantic cache check ────────────────────────────────────────
-        try:
-            cached = await check_cache(body.query)
-        except Exception as exc:
-            logger.warning("Cache check failed (stream): %s", exc)
-            cached = None
+        # ── 0. Load conversation memory ────────────────────────────────────
+        summaries = await load_summaries(session_uuid, db)
+
+        # ── 1. Semantic cache check (first question of a conversation only) ─
+        cached = None
+        if not summaries:
+            try:
+                cached = await check_cache(body.query)
+            except Exception as exc:
+                logger.warning("Cache check failed (stream): %s", exc)
 
         if cached is not None:
             cache_hits_total.inc()
             cached_answer: str = cached.get("answer", "")
+            await _save_cached_turn(db, session_uuid, message_id, body.query, cached_answer)
             if cached_answer:
                 words = cached_answer.split(" ")
                 for i, word in enumerate(words):
@@ -254,9 +297,6 @@ async def chat_stream(
             return
 
         cache_misses_total.inc()
-
-        # ── 1. Load conversation memory ────────────────────────────────────
-        summaries = await load_summaries(session_uuid, db)
 
         # ── 2. Persist user message ────────────────────────────────────────
         user_msg = ChatMessage(
@@ -361,14 +401,16 @@ async def chat_stream(
             except Exception as exc:
                 logger.warning("Failed to save turn summary (stream): %s", exc)
 
-            # ── 8. Store result in semantic cache (non-critical) ───────────
-            try:
-                await store_cache(body.query, answer, raw_sources)
-            except Exception as exc:
-                logger.warning("Failed to store cache (stream): %s", exc)
+            is_medical = final_state.get("intent", "medical") != "conversational"
+
+            # ── 8. Store result in semantic cache (standalone medical only) ─
+            if is_medical and not summaries:
+                try:
+                    await store_cache(body.query, answer, raw_sources)
+                except Exception as exc:
+                    logger.warning("Failed to store cache (stream): %s", exc)
 
             # ── 9. Queue background evaluation tasks (medical queries only) ──
-            is_medical = final_state.get("intent", "medical") != "conversational"
             if is_medical:
                 try:
                     contexts = [c.get("content", "") for c in final_state["compressed_contexts"]]
