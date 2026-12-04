@@ -1,0 +1,5 @@
+node_modules/
+dist/
+# .env.local points the app at http://127.0.0.1:8000 (local dev only)
+.env.local
+.env.*.local
