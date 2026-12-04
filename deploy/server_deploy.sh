@@ -269,7 +269,9 @@ if ! $healthy; then
   die "The API didn't become healthy. The logs above usually say why."
 fi
 ok "API healthy"
+# Restart nginx so it picks up any recreated containers and config changes
 dc up -d --no-build nginx-proxy >/dev/null 2>&1 || true
+docker restart medibot-nginx >/dev/null 2>&1 || true
 
 # ---------------------------------------------------------------------
 # 4. Database: tables + book chunks
