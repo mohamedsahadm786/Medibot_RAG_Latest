@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useChatStore } from "../store/chatStore";
+import { uuid } from "../utils/uuid";
 
 import { useSSEStream } from "../hooks/useSSEStream";
 import { MessageBubble } from "./MessageBubble";
@@ -23,11 +24,11 @@ export function ChatInterface({ sessionId }: ChatInterfaceProps) {
   }, [messages]);
 
   const handleSubmit = (query: string) => {
-    const assistantMsgId = crypto.randomUUID();
+    const assistantMsgId = uuid();
 
     // Add user message immediately
     useChatStore.getState().addMessage(sessionId, {
-      id: crypto.randomUUID(),
+      id: uuid(),
       role: "user",
       content: query,
       sources: [],
@@ -102,8 +103,8 @@ function WelcomeScreen({ onSubmit }: { onSubmit: (q: string) => void }) {
 }
 
 const EXAMPLE_QUESTIONS = [
-  "What are the symptoms of type 2 diabetes?",
+  "What are the symptoms of bronchitis?",
   "How does the immune system fight infections?",
-  "What causes hypertension?",
-  "Explain the stages of wound healing.",
+  "What causes asthma attacks?",
+  "What is Alzheimer's disease?",
 ];

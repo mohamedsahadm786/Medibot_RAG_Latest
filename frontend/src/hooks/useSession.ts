@@ -1,10 +1,11 @@
 import { useEffect } from "react";
 import { useChatStore } from "../store/chatStore";
+import { uuid } from "../utils/uuid";
 
 const SESSION_KEY = "medibot_session_id";
 
 function generateSessionId(): string {
-  return crypto.randomUUID();
+  return uuid();
 }
 
 /**

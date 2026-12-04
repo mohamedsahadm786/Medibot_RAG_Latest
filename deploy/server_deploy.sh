@@ -329,7 +329,7 @@ docker exec medibot-redis redis-cli -n 0 FLUSHDB >/dev/null 2>&1 || true
 if ! $SKIP_CHECKS; then
   say "6/6  Asking MediBot a test question (takes ~10-30 s)"
   resp="$(curl -s -m 180 -X POST http://127.0.0.1/api/chat -H 'Content-Type: application/json' \
-    -d '{"session_id":"deploy-check","query":"What are the common symptoms of diabetes mellitus?"}' || true)"
+    -d '{"session_id":"deploy-check","query":"What are the symptoms of bronchitis?"}' || true)"
   if printf '%s' "$resp" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
