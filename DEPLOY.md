@@ -55,7 +55,14 @@ Prometheus and Grafana. Vectors live in your Pinecone account (serverless,
 | Re-upload all vectors | `sudo bash /opt/medibot/deploy/server_deploy.sh --rebuild-vectors` |
 
 Stop the instance from the EC2 console when you're not demoing; Start brings
-everything back on the same IP after ~2 minutes.
+everything back after ~2 minutes.
+
+**No fixed IP:** the Elastic IP was released to save credits, so the server gets
+a **new public address on every Start**. After Start, copy it from EC2 →
+Instances → select `medibot-server` → **Public IPv4 address**, and open
+`http://<that address>/`. A boot-time service (`deploy/refresh_public_ip.sh`,
+installed once with `sudo bash /opt/medibot/deploy/refresh_public_ip.sh --install`)
+saves the new address for Grafana's links and later deploy runs.
 
 **Delete everything** (Pinecone is not touched):
 
